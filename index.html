@@ -50,7 +50,7 @@
   --shadow: 0 16px 40px -12px rgba(0, 0, 0, 0.4);
 }
 
-*{ box-sizing: border-box; }
+* { box-sizing: border-box; }
 body {
   margin: 0;
   background: var(--bg);
@@ -760,6 +760,35 @@ $('#go').onclick = async () => {
   }
 };
 
+function makeTextSprite(text, bgColor = 'rgba(15, 23, 42, 0.85)', textColor = '#ffffff') {
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  const label = String(text || '').length > 26 ? String(text).slice(0, 24) + '…' : String(text || '');
+  ctx.font = 'bold 26px "Source Sans 3", system-ui, sans-serif';
+  const padX = 18;
+  const w = Math.ceil(ctx.measureText(label).width) + padX * 2;
+  const h = 48;
+  canvas.width = w;
+  canvas.height = h;
+
+  ctx.fillStyle = bgColor;
+  ctx.beginPath();
+  ctx.roundRect(0, 0, w, h, 10);
+  ctx.fill();
+
+  ctx.font = 'bold 26px "Source Sans 3", system-ui, sans-serif';
+  ctx.fillStyle = textColor;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, w / 2, h / 2);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  const spriteMat = new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false });
+  const sprite = new THREE.Sprite(spriteMat);
+  sprite.scale.set(w / 32, h / 32, 1);
+  return sprite;
+}
+
 function init3DGraph(container, title, branches) {
   container.replaceChildren();
   const labelEl = el('div', '3D INTERACTIVE CONCEPT MAP (Drag to Rotate)', 'canvas-label');
@@ -770,15 +799,13 @@ function init3DGraph(container, title, branches) {
   scene.background = new THREE.Color(document.documentElement.dataset.theme === 'dark' ? 0x090d16 : 0x0f172a);
 
   const camera = new THREE.PerspectiveCamera(60, container.clientWidth / container.clientHeight, 0.1, 1000);
-  camera.position.set(0, 0, 15);
+  camera.position.set(0, 0, 17);
 
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setSize(container.clientWidth, container.clientHeight);
   container.appendChild(renderer.domElement);
 
-  const ambientLight = new THREE.AmbientLight(0xffffff, 0.7);
-  scene.add(ambientLight);
-
+  scene.add(new THREE.AmbientLight(0xffffff, 0.75));
   const pointLight = new THREE.PointLight(0x60a5fa, 1.5, 100);
   pointLight.position.set(10, 10, 15);
   scene.add(pointLight);
@@ -786,61 +813,74 @@ function init3DGraph(container, title, branches) {
   const graphGroup = new THREE.Group();
   scene.add(graphGroup);
 
-  // Center node
-  const centerGeo = new THREE.SphereGeometry(1.2, 32, 32);
-  const centerMat = new THREE.MeshPhongMaterial({ color: 0x3b82f6, emissive: 0x1d4ed8, shininess: 80 });
-  const centerMesh = new THREE.Mesh(centerGeo, centerMat);
+  // Center node + Title label
+  const centerMesh = new THREE.Mesh(
+    new THREE.SphereGeometry(1.1, 32, 32),
+    new THREE.MeshPhongMaterial({ color: 0x3b82f6, emissive: 0x1d4ed8, shininess: 80 })
+  );
   graphGroup.add(centerMesh);
+  const centerLabel = makeTextSprite(title || 'Main Topic', 'rgba(37, 99, 235, 0.95)');
+  centerLabel.position.set(0, 1.8, 0);
+  graphGroup.add(centerLabel);
 
-  const branchCount = branches.length;
+  const branchCount = Math.max(branches.length, 1);
   branches.forEach((b, i) => {
     const angle = (i / branchCount) * Math.PI * 2;
-    const radius = 6 + Math.random() * 1.5;
+    const radius = 6.2;
     const bx = Math.cos(angle) * radius;
     const by = Math.sin(angle) * radius;
-    const bz = (Math.random() - 0.5) * 4;
+    const bz = (i % 2 === 0 ? 1 : -1) * 1.4;
 
-    // Branch node
-    const bGeo = new THREE.SphereGeometry(0.7, 24, 24);
-    const bMat = new THREE.MeshPhongMaterial({ color: 0x8b5cf6, emissive: 0x5b21b6, shininess: 50 });
-    const bMesh = new THREE.Mesh(bGeo, bMat);
+    // Branch sphere + label
+    const bMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(0.65, 24, 24),
+      new THREE.MeshPhongMaterial({ color: 0x8b5cf6, emissive: 0x5b21b6, shininess: 50 })
+    );
     bMesh.position.set(bx, by, bz);
     graphGroup.add(bMesh);
 
-    // Connection line to center
-    const points = [new THREE.Vector3(0, 0, 0), new THREE.Vector3(bx, by, bz)];
-    const lineGeo = new THREE.BufferGeometry().setFromPoints(points);
-    const lineMat = new THREE.LineBasicMaterial({ color: 0x4f46e5, transparent: true, opacity: 0.6, linewidth: 2 });
-    const line = new THREE.Line(lineGeo, lineMat);
-    graphGroup.add(line);
+    const bLabel = makeTextSprite(b.name, 'rgba(124, 58, 237, 0.92)');
+    bLabel.position.set(bx, by + 1.15, bz);
+    graphGroup.add(bLabel);
 
-    // Leaf nodes
-    const leafCount = b.points.length;
-    b.points.forEach((p, j) => {
-      const leafAngle = angle + ((j - (leafCount - 1) / 2) * 0.35);
-      const leafRadius = radius + 2.5;
+    // Line from center to branch
+    graphGroup.add(new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(bx, by, bz)]),
+      new THREE.LineBasicMaterial({ color: 0x6366f1, transparent: true, opacity: 0.7 })
+    ));
+
+    // Leaf spheres + labels
+    const pts = b.points || [];
+    pts.forEach((p, j) => {
+      const leafAngle = angle + ((j - (pts.length - 1) / 2) * 0.42);
+      const leafRadius = radius + 3.2;
       const lx = Math.cos(leafAngle) * leafRadius;
       const ly = Math.sin(leafAngle) * leafRadius;
-      const lz = bz + (j % 2 === 0 ? 1 : -1) * 1.2;
+      const lz = bz + (j % 2 === 0 ? 0.9 : -0.9);
 
-      const lGeo = new THREE.SphereGeometry(0.35, 16, 16);
-      const lMat = new THREE.MeshPhongMaterial({ color: 0x10b981, emissive: 0x065f46, shininess: 40 });
-      const lMesh = new THREE.Mesh(lGeo, lMat);
+      const lMesh = new THREE.Mesh(
+        new THREE.SphereGeometry(0.32, 16, 16),
+        new THREE.MeshPhongMaterial({ color: 0x10b981, emissive: 0x065f46, shininess: 40 })
+      );
       lMesh.position.set(lx, ly, lz);
       graphGroup.add(lMesh);
 
-      const leafPoints = [new THREE.Vector3(bx, by, bz), new THREE.Vector3(lx, ly, lz)];
-      const leafLineGeo = new THREE.BufferGeometry().setFromPoints(leafPoints);
-      const leafLineMat = new THREE.LineBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.4 });
-      const leafLine = new THREE.Line(leafLineGeo, leafLineMat);
-      graphGroup.add(leafLine);
+      const lLabel = makeTextSprite(p, 'rgba(5, 150, 105, 0.9)');
+      lLabel.scale.multiplyScalar(0.75);
+      lLabel.position.set(lx, ly + 0.75, lz);
+      graphGroup.add(lLabel);
+
+      graphGroup.add(new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(bx, by, bz), new THREE.Vector3(lx, ly, lz)]),
+        new THREE.LineBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.5 })
+      ));
     });
   });
 
-  // Interaction
+  // Drag to rotate
   let isDragging = false;
   let previousMousePosition = { x: 0, y: 0 };
-  container.addEventListener('mousedown', e => { isDragging = true; });
+  container.addEventListener('mousedown', () => { isDragging = true; });
   container.addEventListener('mousemove', e => {
     const deltaMove = { x: e.offsetX - previousMousePosition.x, y: e.offsetY - previousMousePosition.y };
     if (isDragging) {
@@ -851,22 +891,20 @@ function init3DGraph(container, title, branches) {
   });
   window.addEventListener('mouseup', () => { isDragging = false; });
 
-  // Zoom
+  // Scroll to zoom
   container.addEventListener('wheel', e => {
     e.preventDefault();
-    camera.position.z = Math.max(5, Math.min(30, camera.position.z + e.deltaY * 0.01));
+    camera.position.z = Math.max(6, Math.min(34, camera.position.z + e.deltaY * 0.01));
   }, { passive: false });
 
   function animate() {
     requestAnimationFrame(animate);
-    if (!isDragging) {
-      graphGroup.rotation.y += 0.003;
-    }
+    if (!isDragging) graphGroup.rotation.y += 0.0025;
     renderer.render(scene, camera);
   }
   animate();
 
- window.addEventListener('resize', () => {
+  window.addEventListener('resize', () => {
     if (!container || !renderer || !container.clientWidth) return;
     camera.aspect = container.clientWidth / container.clientHeight;
     camera.updateProjectionMatrix();
